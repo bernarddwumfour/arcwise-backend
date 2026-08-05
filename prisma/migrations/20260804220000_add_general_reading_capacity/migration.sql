@@ -1,0 +1,2 @@
+ALTER TABLE "User"
+ADD COLUMN "generalDailyReadingMinutes" INTEGER NOT NULL DEFAULT 120;

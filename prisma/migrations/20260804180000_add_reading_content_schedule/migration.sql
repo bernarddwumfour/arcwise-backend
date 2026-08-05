@@ -1,0 +1,10 @@
+ALTER TABLE "ReadingPath"
+  ADD COLUMN "readingDaysPerWeek" INTEGER NOT NULL DEFAULT 5,
+  ADD COLUMN "minutesPerReadingDay" INTEGER NOT NULL DEFAULT 60,
+  ADD COLUMN "totalEstimatedMinutes" INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN "estimatedCompletionDate" TIMESTAMP(3);
+
+ALTER TABLE "RoadmapStep"
+  ADD COLUMN "content" TEXT NOT NULL DEFAULT '',
+  ADD COLUMN "estimatedMinutes" INTEGER NOT NULL DEFAULT 15,
+  ADD COLUMN "completedAt" TIMESTAMP(3);

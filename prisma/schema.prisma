@@ -1,0 +1,192 @@
+// Prisma schema — myUpskill backend
+// All models live in this single file (Prisma has no per-app models.py
+// equivalent). Grouped by module with comment headers — see BACKEND-RULES.md §1.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// --- users ---
+
+model User {
+  id           String  @id @default(uuid())
+  email        String  @unique
+  // Nullable: Google-only accounts (created via OAuth, no password set) have
+  // no passwordHash. authenticateUser/changePassword/deleteAccount all guard
+  // against null explicitly rather than letting bcrypt.compare fail opaquely
+  // — kyrios's Django port instead left this as an empty string, which broke
+  // change-password/delete-account for Google users with a generic error.
+  passwordHash String?
+  displayName  String
+  timezone     String  @default("UTC")
+  generalDailyReadingMinutes Int @default(120)
+  generalReadingDays String[] @default(["monday", "tuesday", "wednesday", "thursday", "friday"])
+  isStaff      Boolean @default(false)
+
+  // DiceBear avataaars config (style names per option — top, hairColor,
+  // clothing, clothesColor, eyes, mouth, skinColor, facialHair?, accessories?).
+  // Generated client-side from this JSON; no image is uploaded or stored.
+  avatarConfig Json @default("{}")
+
+  emailVerified   Boolean   @default(false)
+  emailVerifiedAt DateTime?
+
+  // Bumped on every refresh and on logout — invalidates every previously
+  // issued access/refresh token pair at once. Simpler than a per-jti
+  // revocation store (no Redis dependency); see BACKEND-RULES.md §6.
+  tokenVersion Int @default(0)
+
+  // --- MFA (TOTP) ---
+  mfaEnabled          Boolean    @default(false)
+  mfaMethod           MfaMethod?
+  mfaSecret           String? // base32 TOTP secret (app method only), set at setup, cleared on disable
+  mfaEmailVerified    Boolean    @default(false)
+  // SHA-256 hashes, not plaintext — kyrios stores these in cleartext, a real
+  // security gap. Single-use: consumed codes are removed from this list.
+  mfaBackupCodeHashes String[]   @default([])
+  // Per-account lockout on the pre-auth verify-login step (kyrios only rate-
+  // limits by IP, which is easy to route around) — locks after 5 failures.
+  mfaFailedAttempts   Int        @default(0)
+  mfaLockedUntil      DateTime?
+
+  currentStreak  Int       @default(0)
+  longestStreak  Int       @default(0)
+  lastActiveDate DateTime? @db.Date
+
+  verificationTokens VerificationToken[]
+  readingPaths       ReadingPath[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+enum MfaMethod {
+  app
+  email
+}
+
+// Opaque, DB-backed tokens for email verification and password reset —
+// avoids needing Redis for this (unlike estore's JWT-revocation deny-list,
+// which this project sidesteps entirely via User.tokenVersion above).
+model VerificationToken {
+  id     String                @id @default(uuid())
+  token  String                @unique
+  type   VerificationTokenType
+  userId String
+  user   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  expiresAt DateTime
+  isUsed    Boolean   @default(false)
+  usedAt    DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+}
+
+enum VerificationTokenType {
+  email_verification
+  password_reset
+}
+
+// --- reading paths ---
+
+// No separate "Topic" catalog — the topic is free text the user types, not a
+// fixed/predefined entry, so it's just a field on the reading path itself.
+model ReadingPath {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  topic   String
+  purpose ReadingPathPurpose
+  level   ReadingPathLevel
+
+  wantSummaries  Boolean @default(false)
+  wantFlashcards Boolean @default(false)
+  wantQuizzes    Boolean @default(false)
+
+  readingDaysPerWeek      Int       @default(5)
+  readingDays             String[]  @default(["monday", "tuesday", "wednesday", "thursday", "friday"])
+  minutesPerReadingDay    Int       @default(60)
+  totalEstimatedMinutes   Int       @default(0)
+  estimatedCompletionDate DateTime?
+
+  status ReadingPathStatus @default(active)
+
+  steps RoadmapStep[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+enum ReadingPathPurpose {
+  academics
+  career_growth
+  research
+  personal
+}
+
+enum ReadingPathLevel {
+  beginner
+  intermediate
+  advanced
+}
+
+enum ReadingPathStatus {
+  active
+  archived
+}
+
+// AI-generated roadmap steps for a ReadingPath, ordered by orderIndex.
+model RoadmapStep {
+  id            String      @id @default(uuid())
+  readingPathId String
+  readingPath   ReadingPath @relation(fields: [readingPathId], references: [id], onDelete: Cascade)
+
+  orderIndex       Int
+  title            String
+  description      String
+  content          String    @default("") @db.Text
+  estimatedMinutes Int       @default(15)
+  completedAt      DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([readingPathId])
+}
+
+// --- ai models ---
+
+// One row per provider, seeded via migration only. No
+// create/delete endpoint exists — admin API/UI can only flip isActive.
+// Editing modelId requires a new migration or direct DB edit — intentional
+// scope boundary, mirrors oneprompt's CapabilityRoute precedent (no
+// create/delete there either, only PATCH on existing seeded rows).
+model AiModel {
+  id       String     @id @default(uuid())
+  provider AiProvider
+  modelId  String // upstream model id passed to the provider SDK
+  label    String // human-friendly name for the admin UI
+  isActive Boolean    @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([provider])
+}
+
+enum AiProvider {
+  anthropic
+  openai
+  google
+  deepseek
+}
