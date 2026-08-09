@@ -6,6 +6,7 @@ import { env } from "./config/env.ts";
 import { logger } from "./common/logger.ts";
 import { apiRouter } from "./routes/index.ts";
 import { errorHandlerMiddleware } from "./common/middleware/errorHandler.middleware.ts";
+import { systemLogMiddleware } from "./common/middleware/systemLog.middleware.ts";
 
 export const app = express();
 
@@ -17,6 +18,7 @@ app.use(helmet());
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
 app.use(express.json());
 app.use(pinoHttp({ logger }));
+app.use(systemLogMiddleware);
 
 app.use("/api", apiRouter);
 

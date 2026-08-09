@@ -33,7 +33,7 @@ export async function createReadingPathController(req: Request, res: Response) {
       ...data,
     });
     return ApiResponse.created(res, {
-      data: serializeReadingPath(readingPath),
+      data: serializeReadingPath(readingPath, { isGuest: req.user!.isGuest }),
       message: "Reading path generated",
     });
   } catch (err) {
@@ -55,6 +55,7 @@ export async function generateRoadmapStepContentController(
       userId: req.user!.id,
       pathId: String(req.params.id),
       stepId: String(req.params.stepId),
+      isGuest: req.user!.isGuest,
     });
     if (!step) return ApiResponse.notFound(res, "Lesson not found");
     return ApiResponse.success(res, {
@@ -62,6 +63,8 @@ export async function generateRoadmapStepContentController(
       message: "Lesson content ready",
     });
   } catch (err) {
+    if (err instanceof Error && err.message === "Sign up to unlock this lesson")
+      return ApiResponse.badRequest(res, err.message);
     if (err instanceof ProviderError)
       return ApiResponse.serverError(res, err.message);
     logger.error({ err }, "Generate lesson content error");
@@ -78,6 +81,7 @@ export async function streamRoadmapStepContentController(
       userId: req.user!.id,
       pathId: String(req.params.id),
       stepId: String(req.params.stepId),
+      isGuest: req.user!.isGuest,
     });
     if (!prepared) return ApiResponse.notFound(res, "Lesson not found");
 
@@ -99,12 +103,15 @@ export async function streamRoadmapStepContentController(
     writeSse(res, "complete", { stepId: saved.id });
     return res.end();
   } catch (err) {
-    logger.error({ err }, "Stream lesson content error");
     if (!res.headersSent) {
+      if (err instanceof Error && err.message === "Sign up to unlock this lesson")
+        return ApiResponse.badRequest(res, err.message);
+      logger.error({ err }, "Stream lesson content error");
       if (err instanceof ProviderError)
         return ApiResponse.serverError(res, err.message);
       return ApiResponse.serverError(res);
     }
+    logger.error({ err }, "Stream lesson content error");
     writeSse(res, "error", {
       message:
         err instanceof ProviderError
@@ -126,6 +133,7 @@ export async function updateRoadmapStepController(req: Request, res: Response) {
       pathId: String(req.params.id),
       stepId: String(req.params.stepId),
       completed: req.body.completed,
+      isGuest: req.user!.isGuest,
     });
     if (!step) return ApiResponse.notFound(res, "Lesson not found");
     return ApiResponse.success(res, {
@@ -136,6 +144,8 @@ export async function updateRoadmapStepController(req: Request, res: Response) {
       message: req.body.completed ? "Lesson completed" : "Lesson reopened",
     });
   } catch (err) {
+    if (err instanceof Error && err.message === "Sign up to unlock this lesson")
+      return ApiResponse.badRequest(res, err.message);
     logger.error({ err }, "Update roadmap step error");
     return ApiResponse.serverError(res);
   }
@@ -154,7 +164,7 @@ export async function updateReadingPathScheduleController(
     });
     if (!path) return ApiResponse.notFound(res, "Reading path not found");
     return ApiResponse.success(res, {
-      data: serializeReadingPath(path),
+      data: serializeReadingPath(path, { isGuest: req.user!.isGuest }),
       message: "Reading schedule updated",
     });
   } catch (err) {
@@ -187,7 +197,7 @@ export async function getReadingPathController(req: Request, res: Response) {
     if (!readingPath)
       return ApiResponse.notFound(res, "Reading path not found");
     return ApiResponse.success(res, {
-      data: serializeReadingPath(readingPath),
+      data: serializeReadingPath(readingPath, { isGuest: req.user!.isGuest }),
       message: "Reading path retrieved",
     });
   } catch (err) {

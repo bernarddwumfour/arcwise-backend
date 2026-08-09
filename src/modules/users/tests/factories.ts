@@ -25,3 +25,19 @@ export async function createTestUser(overrides: Partial<{ email: string; passwor
 export async function issueTestAccessToken(userId: string, tokenVersion = 0) {
   return issueTokenPair(userId, tokenVersion).accessToken;
 }
+
+export async function issueTestRefreshToken(userId: string, tokenVersion = 0) {
+  return issueTokenPair(userId, tokenVersion).refreshToken;
+}
+
+export async function createTestGuestUser() {
+  return prisma.user.create({
+    data: {
+      email: `guest+${faker.string.uuid()}@myupskill.local`,
+      displayName: "Guest Reader",
+      passwordHash: null,
+      emailVerified: true,
+      isGuest: true,
+    },
+  });
+}

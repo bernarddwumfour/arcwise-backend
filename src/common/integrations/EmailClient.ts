@@ -26,7 +26,7 @@ class EmailClient {
     const url = `${env.FRONTEND_BASE_URL}/verify-email?token=${encodeURIComponent(token)}`;
     return this.send({
       to,
-      subject: "Verify your email — myUpskill",
+      subject: "Verify your email — Arcwise",
       html: `<p>Confirm your email to finish setting up your account.</p><p><a href="${url}">${url}</a></p><p>This link expires in 24 hours.</p>`,
     });
   }
@@ -35,7 +35,7 @@ class EmailClient {
     const url = `${env.FRONTEND_BASE_URL}/reset-password?token=${encodeURIComponent(token)}&email=${encodeURIComponent(to)}`;
     return this.send({
       to,
-      subject: "Reset your password — myUpskill",
+      subject: "Reset your password — Arcwise",
       html: `<p>Reset your password by clicking the link below.</p><p><a href="${url}">${url}</a></p><p>This link expires in 1 hour. If you didn't request this, you can ignore this email.</p>`,
     });
   }
@@ -43,7 +43,7 @@ class EmailClient {
   sendPasswordChangedEmail(to: string) {
     return this.send({
       to,
-      subject: "Your password was changed — myUpskill",
+      subject: "Your password was changed — Arcwise",
       html: `<p>Your password was just changed. If this wasn't you, reset your password immediately.</p>`,
     });
   }
@@ -51,7 +51,7 @@ class EmailClient {
   sendMfaSetupCode(to: string, code: string) {
     return this.send({
       to,
-      subject: "Your two-factor setup code — myUpskill",
+      subject: "Your two-factor setup code — Arcwise",
       html: `<p>Enter this code to finish turning on email-based two-factor authentication:</p><p style="font-size:24px;font-weight:bold;letter-spacing:4px;">${code}</p><p>This code expires in 5 minutes.</p>`,
     });
   }
@@ -59,7 +59,7 @@ class EmailClient {
   sendMfaLoginCode(to: string, code: string) {
     return this.send({
       to,
-      subject: "Your sign-in code — myUpskill",
+      subject: "Your sign-in code — Arcwise",
       html: `<p>Enter this code to finish signing in:</p><p style="font-size:24px;font-weight:bold;letter-spacing:4px;">${code}</p><p>This code expires in 5 minutes. If this wasn't you, change your password immediately.</p>`,
     });
   }

@@ -21,6 +21,7 @@ import {
   resetPassword,
   verifyEmailToken,
   resendVerification,
+  claimGuestReadingPaths,
 } from "../services/auth.service.ts";
 import type { User } from "../../../../generated/prisma/client.ts";
 
@@ -42,6 +43,7 @@ export async function signup(req: Request, res: Response) {
   try {
     const data = validateSignup(req.body);
     const { user, tokens } = await registerUser(data);
+    await claimGuestReadingPaths(data.claimToken, user.id);
     return ApiResponse.created(res, {
       data: { user: serializeUser(user), tokens },
       message: "Registration successful",
@@ -57,6 +59,7 @@ export async function login(req: Request, res: Response) {
   try {
     const data = validateLogin(req.body);
     const user = await authenticateUser(data);
+    await claimGuestReadingPaths(data.claimToken, user.id);
     const responseData = buildLoginResponseData(user);
     return ApiResponse.success(res, {
       data: responseData,
@@ -64,7 +67,11 @@ export async function login(req: Request, res: Response) {
     });
   } catch (err) {
     if (err instanceof ValidationError) return ApiResponse.validationError(res, err.errors);
-    if (err instanceof Error && err.message === "Invalid email or password") {
+    if (
+      err instanceof Error &&
+      (err.message === "Invalid email or password" ||
+        err.message === "Too many failed attempts. Try again later.")
+    ) {
       return ApiResponse.unauthorized(res, err.message);
     }
     logger.error({ err }, "Login error");

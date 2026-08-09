@@ -9,6 +9,9 @@ import {
   getAdminAnalytics,
   listAdminContent,
   getAdminReadingPath,
+  listSystemLogs,
+  getSystemLog,
+  getSystemLogStats,
 } from "./admin.service.ts";
 import { validateLogin } from "../users/schemas/auth.schemas.ts";
 import { authenticateUser } from "../users/services/auth.service.ts";
@@ -40,7 +43,11 @@ export async function adminLoginController(req: Request, res: Response) {
   } catch (error) {
     if (error instanceof ValidationError)
       return ApiResponse.validationError(res, error.errors);
-    if (error instanceof Error && error.message === "Invalid email or password")
+    if (
+      error instanceof Error &&
+      (error.message === "Invalid email or password" ||
+        error.message === "Too many failed attempts. Try again later.")
+    )
       return ApiResponse.unauthorized(res, error.message);
     throw error;
   }
@@ -153,6 +160,66 @@ export async function readingPathDetailController(req: Request, res: Response) {
     return ApiResponse.success(res, { data: path });
   } catch (err) {
     logger.error({ err }, "Admin reading path detail error");
+    return ApiResponse.serverError(res);
+  }
+}
+
+const LOG_SEVERITIES = ["debug", "info", "warning", "error", "critical"] as const;
+
+export async function logsController(req: Request, res: Response) {
+  try {
+    const requestedSeverity = String(req.query.severity ?? "");
+    const severity = LOG_SEVERITIES.find((value) => value === requestedSeverity);
+    const statusCode = req.query.statusCode
+      ? Number.parseInt(String(req.query.statusCode), 10)
+      : undefined;
+    const startDate = req.query.startDate ? new Date(String(req.query.startDate)) : undefined;
+    const endDate = req.query.endDate ? new Date(String(req.query.endDate)) : undefined;
+    const allowedSort = ["createdAt", "severity", "statusCode", "appName"] as const;
+    const requestedSort = String(req.query.sort_by ?? "createdAt");
+    const sortBy = allowedSort.find((value) => value === requestedSort) ?? "createdAt";
+    return ApiResponse.success(res, {
+      data: await listSystemLogs({
+        page: pageFrom(req.query.page),
+        appName: String(req.query.appName ?? "").trim() || undefined,
+        severity,
+        statusCode: Number.isNaN(statusCode) ? undefined : statusCode,
+        userEmail: String(req.query.userEmail ?? "").trim() || undefined,
+        search: String(req.query.search ?? "").trim() || undefined,
+        startDate: startDate && !Number.isNaN(startDate.getTime()) ? startDate : undefined,
+        endDate: endDate && !Number.isNaN(endDate.getTime()) ? endDate : undefined,
+        sortBy,
+        sortOrder: orderFrom(req.query.sort_order),
+      }),
+    });
+  } catch (err) {
+    logger.error({ err }, "Admin logs list error");
+    return ApiResponse.serverError(res);
+  }
+}
+
+export async function logDetailController(req: Request, res: Response) {
+  try {
+    const log = await getSystemLog(String(req.params.id));
+    if (!log) return ApiResponse.notFound(res, "Log not found");
+    return ApiResponse.success(res, { data: log });
+  } catch (err) {
+    logger.error({ err }, "Admin log detail error");
+    return ApiResponse.serverError(res);
+  }
+}
+
+export async function logStatsController(req: Request, res: Response) {
+  try {
+    const days = Number.parseInt(String(req.query.days ?? "7"), 10) || 7;
+    return ApiResponse.success(res, {
+      data: await getSystemLogStats({
+        days,
+        appName: String(req.query.appName ?? "").trim() || undefined,
+      }),
+    });
+  } catch (err) {
+    logger.error({ err }, "Admin log stats error");
     return ApiResponse.serverError(res);
   }
 }

@@ -14,18 +14,27 @@ const SYSTEM_PROMPT = `You are an expert curriculum designer. Respond with ONLY 
 
 const LESSON_MARKDOWN_RULES = `The output must be plain GitHub-Flavored Markdown that our React Markdown renderer can display without any custom plugins. You may use only headings, paragraphs, bold or italic emphasis, ordered and unordered lists, blockquotes, Markdown tables, normal links, inline code, and fenced code blocks containing textual source code. Never produce or request images, image Markdown, Mermaid, PlantUML, Graphviz, flowcharts, diagrams, charts, SVG, HTML, JSX, XML, Canvas, LaTeX, TeX, mathematical display blocks, embedded media, iframes, or visualizations of any kind. Do not simulate diagrams with ASCII art or box-drawing characters. When a concept is normally visual, explain it with prose, a list, or a Markdown table instead.`;
 
-const PURPOSE_COPY: Record<ReadingPathPurpose, string> = {
+export const PURPOSE_COPY: Record<ReadingPathPurpose, string> = {
   academics: "for academic study",
   career_growth: "to grow their career",
   research: "for a research project",
   personal: "out of personal interest",
 };
 
-const LEVEL_COPY: Record<ReadingPathLevel, string> = {
+export const LEVEL_COPY: Record<ReadingPathLevel, string> = {
   beginner: "a complete beginner",
   intermediate: "already has intermediate familiarity",
   advanced: "an advanced reader",
 };
+
+// Guests get the roadmap and lesson 1 in full; every other lesson requires
+// signing up. Thrown as a plain Error (matching the existing domain-error
+// idiom in summary/flashcard/quiz services) and mapped to 400 by callers —
+// never 403, since SecurityAxios treats 403 like an expired session and
+// wipes the guest's only credential.
+export function assertLessonUnlocked(isGuest: boolean, orderIndex: number) {
+  if (isGuest && orderIndex > 0) throw new Error("Sign up to unlock this lesson");
+}
 
 const WEEKDAYS = [
   "monday",
@@ -193,16 +202,19 @@ export async function generateRoadmapStepContent({
   userId,
   pathId,
   stepId,
+  isGuest = false,
 }: {
   userId: string;
   pathId: string;
   stepId: string;
+  isGuest?: boolean;
 }) {
   const step = await prisma.roadmapStep.findFirst({
     where: { id: stepId, readingPathId: pathId, readingPath: { userId } },
     include: { readingPath: true },
   });
   if (!step) return null;
+  assertLessonUnlocked(isGuest, step.orderIndex);
   if (step.content.trim()) return step;
   const siblings = await prisma.roadmapStep.findMany({
     where: { readingPathId: pathId },
@@ -215,12 +227,13 @@ export async function generateRoadmapStepContent({
     prompt: `Write lesson ${step.orderIndex + 1}, "${step.title}", for a ${step.readingPath.level} learner studying "${step.readingPath.topic}" ${PURPOSE_COPY[step.readingPath.purpose]}. Learning outcome: ${step.description}. The learner has exactly ${step.readingPath.minutesPerReadingDay} minutes for this lesson, including reading, examples, reflection, and practice. Roadmap context: ${siblings.map((item) => item.title).join(" → ")}. Avoid duplicating adjacent lessons.`,
     schema: validateLessonContent,
     // Reasoning-capable models (e.g. DeepSeek) spend part of this budget on
-    // an internal reasoning_content pass before the visible "content" field
-    // — 3000 was tight enough that reasoning alone hit the cap, returning
-    // empty content. 8000 leaves reliable headroom for both. Verified live
-    // against the deepseek-v4-flash model: a full lesson finishes in ~3.4k
-    // completion tokens (reasoning ~0.5k, content ~2.9k) well under 8000.
-    maxOutputTokens: 8000,
+    // an internal reasoning_content pass before the visible "content" field.
+    // 8000 turned out to still be too tight — re-verified live against the
+    // deepseek-v4-flash model with this exact lesson prompt: reasoning alone
+    // consumed the full 8000, leaving zero content every time. A direct
+    // completions call with max_tokens 24000 used ~11.5k reasoning + ~2.5k
+    // content (~14.3k total). 20000 leaves real headroom above that.
+    maxOutputTokens: 20000,
   });
   return prisma.roadmapStep.update({
     where: { id: step.id },
@@ -232,16 +245,19 @@ export async function prepareRoadmapStepContentStream({
   userId,
   pathId,
   stepId,
+  isGuest = false,
 }: {
   userId: string;
   pathId: string;
   stepId: string;
+  isGuest?: boolean;
 }) {
   const step = await prisma.roadmapStep.findFirst({
     where: { id: stepId, readingPathId: pathId, readingPath: { userId } },
     include: { readingPath: true },
   });
   if (!step) return null;
+  assertLessonUnlocked(isGuest, step.orderIndex);
 
   if (step.content.trim()) {
     return {
@@ -262,8 +278,8 @@ export async function prepareRoadmapStepContentStream({
   const chunks = client.streamText({
     system: `You are an expert educational writer. Write a focused, self-contained lesson. ${LESSON_MARKDOWN_RULES} Teach directly instead of recommending another source. Size the lesson, examples, reflection, and practice so an average learner can complete everything in the assigned reading session. Return only the lesson Markdown, with no JSON wrapper and no markdown fence around the whole response.`,
     prompt: `Write lesson ${step.orderIndex + 1}, "${step.title}", for a ${step.readingPath.level} learner studying "${step.readingPath.topic}" ${PURPOSE_COPY[step.readingPath.purpose]}. Learning outcome: ${step.description}. The learner has exactly ${step.readingPath.minutesPerReadingDay} minutes for this lesson, including reading, examples, reflection, and practice. Roadmap context: ${siblings.map((item) => item.title).join(" → ")}. Avoid duplicating adjacent lessons.`,
-    // See the non-streaming call above for why this isn't 3000.
-    maxOutputTokens: 8000,
+    // See the non-streaming call above for why this isn't 8000.
+    maxOutputTokens: 20000,
   });
 
   return {
@@ -333,16 +349,19 @@ export async function setRoadmapStepCompletion({
   pathId,
   stepId,
   completed,
+  isGuest = false,
 }: {
   userId: string;
   pathId: string;
   stepId: string;
   completed: boolean;
+  isGuest?: boolean;
 }) {
   const step = await prisma.roadmapStep.findFirst({
     where: { id: stepId, readingPathId: pathId, readingPath: { userId } },
   });
   if (!step) return null;
+  assertLessonUnlocked(isGuest, step.orderIndex);
   return prisma.$transaction(async (tx) => {
     const updated = await tx.roadmapStep.update({
       where: { id: stepId },

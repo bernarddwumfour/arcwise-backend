@@ -1,10 +1,11 @@
 import { GoogleGenAI } from "@google/genai";
 import { ProviderError } from "../../AppError.ts";
 import { logger } from "../../logger.ts";
-import type {
-  AiClient,
-  GenerateStructuredArgs,
-  StreamTextArgs,
+import {
+  AI_CLIENT_TIMEOUT_MS,
+  type AiClient,
+  type GenerateStructuredArgs,
+  type StreamTextArgs,
 } from "./types.ts";
 
 export class GoogleAiClient implements AiClient {
@@ -14,7 +15,10 @@ export class GoogleAiClient implements AiClient {
     private modelId: string,
     apiKey: string,
   ) {
-    this.client = new GoogleGenAI({ apiKey });
+    // httpOptions.timeout, not a top-level `timeout` — confirmed via
+    // @google/genai's HttpOptions type ("Timeout for the request in
+    // milliseconds"), the SDK's actual client-level request timeout knob.
+    this.client = new GoogleGenAI({ apiKey, httpOptions: { timeout: AI_CLIENT_TIMEOUT_MS } });
   }
 
   async generateStructured<T>({
@@ -37,6 +41,9 @@ export class GoogleAiClient implements AiClient {
       return schema(raw);
     } catch (err) {
       logger.error({ err, provider: "google" }, "Google call failed");
+      // See DeepSeekAiClient for why schema-validator ProviderErrors must
+      // not be rewrapped into a generic message.
+      if (err instanceof ProviderError) throw err;
       throw new ProviderError("AI generation failed");
     }
   }

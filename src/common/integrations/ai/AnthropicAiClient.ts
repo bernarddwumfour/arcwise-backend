@@ -1,10 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { ProviderError } from "../../AppError.ts";
 import { logger } from "../../logger.ts";
-import type {
-  AiClient,
-  GenerateStructuredArgs,
-  StreamTextArgs,
+import {
+  AI_CLIENT_TIMEOUT_MS,
+  type AiClient,
+  type GenerateStructuredArgs,
+  type StreamTextArgs,
 } from "./types.ts";
 
 export class AnthropicAiClient implements AiClient {
@@ -14,7 +15,7 @@ export class AnthropicAiClient implements AiClient {
     private modelId: string,
     apiKey: string,
   ) {
-    this.client = new Anthropic({ apiKey });
+    this.client = new Anthropic({ apiKey, timeout: AI_CLIENT_TIMEOUT_MS });
   }
 
   async generateStructured<T>({
@@ -35,6 +36,9 @@ export class AnthropicAiClient implements AiClient {
       return schema(raw);
     } catch (err) {
       logger.error({ err, provider: "anthropic" }, "Anthropic call failed");
+      // See DeepSeekAiClient for why schema-validator ProviderErrors must
+      // not be rewrapped into a generic message.
+      if (err instanceof ProviderError) throw err;
       throw new ProviderError("AI generation failed");
     }
   }

@@ -2,7 +2,13 @@ import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import request from "supertest";
 import { app } from "../../../app.ts";
 import { prisma } from "../../../common/prisma.ts";
-import { resetDb, createTestUser, issueTestAccessToken, createTestReadingPath } from "./factories.ts";
+import {
+  resetDb,
+  createTestUser,
+  issueTestAccessToken,
+  createTestReadingPath,
+  createTestGuestUser,
+} from "./factories.ts";
 
 beforeEach(resetDb);
 afterAll(async () => {
@@ -74,6 +80,19 @@ describe("GET /api/admin/overview", () => {
     expect(res.body.data.roadmapSteps).toBe(4);
     expect(Array.isArray(res.body.data.aiModels)).toBe(true);
   });
+
+  it("excludes unclaimed guest accounts from users/newUsers counts", async () => {
+    const { user } = await createTestUser({ isStaff: true });
+    const token = await issueTestAccessToken(user.id);
+    await createTestGuestUser();
+    await createTestGuestUser();
+
+    const res = await request(app).get("/api/admin/overview").set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.users).toBe(1);
+    expect(res.body.data.newUsers).toBe(1);
+  });
 });
 
 describe("GET /api/admin/users", () => {
@@ -89,11 +108,23 @@ describe("GET /api/admin/users", () => {
     expect(res.body.data.users[0].id).toBe(staff.id);
     expect(res.body.data.total).toBe(1);
   });
+
+  it("excludes guest accounts from the user list", async () => {
+    const { user: staff } = await createTestUser({ isStaff: true });
+    const guest = await createTestGuestUser();
+    const token = await issueTestAccessToken(staff.id);
+
+    const res = await request(app).get("/api/admin/users").set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.users.map((u: { id: string }) => u.id)).not.toContain(guest.id);
+    expect(res.body.data.total).toBe(1);
+  });
 });
 
 describe("PATCH /api/admin/users/:id/staff", () => {
   it("rejects removing your own staff access", async () => {
-    const { user } = await createTestUser({ isStaff: true });
+    const { user } = await createTestUser({ isStaff: true, isAdmin: true });
     const token = await issueTestAccessToken(user.id);
 
     const res = await request(app)
@@ -109,7 +140,7 @@ describe("PATCH /api/admin/users/:id/staff", () => {
   });
 
   it("grants staff access to another user", async () => {
-    const { user: actor } = await createTestUser({ isStaff: true });
+    const { user: actor } = await createTestUser({ isStaff: true, isAdmin: true });
     const { user: target } = await createTestUser({ isStaff: false });
     const token = await issueTestAccessToken(actor.id);
 
@@ -123,7 +154,7 @@ describe("PATCH /api/admin/users/:id/staff", () => {
   });
 
   it("422s for an unknown user id", async () => {
-    const { user: actor } = await createTestUser({ isStaff: true });
+    const { user: actor } = await createTestUser({ isStaff: true, isAdmin: true });
     const token = await issueTestAccessToken(actor.id);
 
     const res = await request(app)
@@ -135,7 +166,7 @@ describe("PATCH /api/admin/users/:id/staff", () => {
   });
 
   it("422s when isStaff is not a boolean", async () => {
-    const { user: actor } = await createTestUser({ isStaff: true });
+    const { user: actor } = await createTestUser({ isStaff: true, isAdmin: true });
     const { user: target } = await createTestUser({ isStaff: false });
     const token = await issueTestAccessToken(actor.id);
 
@@ -145,6 +176,54 @@ describe("PATCH /api/admin/users/:id/staff", () => {
       .send({ isStaff: "yes" });
 
     expect(res.status).toBe(422);
+  });
+});
+
+describe("System-admin-only routes", () => {
+  const adminOnlyGetEndpoints = ["/api/admin/logs", "/api/admin/logs/stats"];
+
+  it("403s a staff (non-admin) token on logs endpoints and the staff-promote route", async () => {
+    const { user: staff } = await createTestUser({ isStaff: true, isAdmin: false });
+    const { user: target } = await createTestUser({ isStaff: false });
+    const token = await issueTestAccessToken(staff.id);
+
+    for (const endpoint of adminOnlyGetEndpoints) {
+      const res = await request(app).get(endpoint).set("Authorization", `Bearer ${token}`);
+      expect(res.status).toBe(403);
+    }
+
+    const patchRes = await request(app)
+      .patch(`/api/admin/users/${target.id}/staff`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ isStaff: true });
+    expect(patchRes.status).toBe(403);
+  });
+
+  it("allows a system-admin token on logs endpoints and the staff-promote route", async () => {
+    const { user: admin } = await createTestUser({ isStaff: true, isAdmin: true });
+    const { user: target } = await createTestUser({ isStaff: false });
+    const token = await issueTestAccessToken(admin.id);
+
+    for (const endpoint of adminOnlyGetEndpoints) {
+      const res = await request(app).get(endpoint).set("Authorization", `Bearer ${token}`);
+      expect(res.status).toBe(200);
+    }
+
+    const patchRes = await request(app)
+      .patch(`/api/admin/users/${target.id}/staff`)
+      .set("Authorization", `Bearer ${token}`)
+      .send({ isStaff: true });
+    expect(patchRes.status).toBe(200);
+  });
+
+  it("still allows staff (non-admin) on unaffected admin routes", async () => {
+    const { user: staff } = await createTestUser({ isStaff: true, isAdmin: false });
+    const token = await issueTestAccessToken(staff.id);
+
+    for (const endpoint of ["/api/admin/overview", "/api/admin/users"]) {
+      const res = await request(app).get(endpoint).set("Authorization", `Bearer ${token}`);
+      expect(res.status).toBe(200);
+    }
   });
 });
 

@@ -4,6 +4,7 @@ import { prisma } from "../../../common/prisma.ts";
 import { issueTokenPair } from "../../../common/jwt.ts";
 
 export async function resetDb() {
+  await prisma.systemLog.deleteMany();
   await prisma.roadmapStep.deleteMany();
   await prisma.readingPath.deleteMany();
   await prisma.aiModel.deleteMany();
@@ -12,7 +13,7 @@ export async function resetDb() {
 }
 
 export async function createTestUser(
-  overrides: Partial<{ email: string; password: string; displayName: string; isStaff: boolean }> = {}
+  overrides: Partial<{ email: string; password: string; displayName: string; isStaff: boolean; isAdmin: boolean }> = {}
 ) {
   const password = overrides.password ?? "Sup3r$ecret";
   const passwordHash = await bcrypt.hash(password, 4); // low cost factor — tests only
@@ -23,6 +24,7 @@ export async function createTestUser(
       displayName: overrides.displayName ?? faker.person.fullName(),
       emailVerified: true,
       isStaff: overrides.isStaff ?? false,
+      isAdmin: overrides.isAdmin ?? false,
     },
   });
   return { user, password };
@@ -30,6 +32,18 @@ export async function createTestUser(
 
 export async function issueTestAccessToken(userId: string, tokenVersion = 0) {
   return issueTokenPair(userId, tokenVersion).accessToken;
+}
+
+export async function createTestGuestUser() {
+  return prisma.user.create({
+    data: {
+      email: `guest+${faker.string.uuid()}@myupskill.local`,
+      displayName: "Guest Reader",
+      passwordHash: null,
+      emailVerified: true,
+      isGuest: true,
+    },
+  });
 }
 
 export async function createTestReadingPath(userId: string, overrides: Partial<{ topic: string; stepCount: number }> = {}) {

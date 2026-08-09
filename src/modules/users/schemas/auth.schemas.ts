@@ -5,7 +5,9 @@ import type { User } from "../../../../generated/prisma/client.ts";
 // Mirrors estore's password-strength rule (BACKEND-RULES.main.md-derived):
 // min 8 chars, upper+lower+digit+special. Common-password / similar-to-email
 // checks are skipped here — not essential for a personal learning app.
-const passwordSchema = z
+// Exported so adminSeed.ts can validate ADMIN_PASSWORDS entries against the
+// exact same rule real signups use.
+export const passwordSchema = z
   .string()
   .min(8, "Password must be at least 8 characters")
   .regex(/[A-Z]/, "Password must contain an uppercase letter")
@@ -17,11 +19,15 @@ const signupSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
   password: passwordSchema,
   displayName: z.string().min(2, "Name must be at least 2 characters"),
+  // The signed-out visitor's guest refresh token, if they started a reading
+  // path before signing up — see claimGuestReadingPaths in auth.service.ts.
+  claimToken: z.string().optional(),
 });
 
 const loginSchema = z.object({
   email: z.string().email("Please enter a valid email address"),
   password: z.string().min(1, "Password is required"),
+  claimToken: z.string().optional(),
 });
 
 const forgotPasswordSchema = z.object({
@@ -103,6 +109,8 @@ export function serializeUser(user: User) {
     generalDailyReadingMinutes: user.generalDailyReadingMinutes,
     generalReadingDays: user.generalReadingDays,
     isStaff: user.isStaff,
+    isAdmin: user.isAdmin,
+    isGuest: user.isGuest,
     avatarConfig: (user.avatarConfig as Record<string, string>) ?? {},
     hasPassword: user.passwordHash !== null,
     mfaEnabled: user.mfaEnabled,

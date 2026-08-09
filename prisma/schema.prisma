@@ -27,6 +27,17 @@ model User {
   generalDailyReadingMinutes Int @default(120)
   generalReadingDays String[] @default(["monday", "tuesday", "wednesday", "thursday", "friday"])
   isStaff      Boolean @default(false)
+  // System admin — a tier above staff. Gets everything staff gets, plus
+  // viewing system logs and promoting other users to staff (see
+  // systemAdminRequired in auth.middleware.ts). Only ever set via
+  // adminSeed.ts's env-bootstrap on server boot — no promotion UI exists
+  // for this field, deliberately, since that seed step is additive-only
+  // and must stay the single source of truth for who gets it.
+  isAdmin      Boolean @default(false)
+  // Throwaway anonymous session created by the guest-reading-path flow —
+  // see BACKEND-RULES.md's reading-paths module. Claimed (path reassigned,
+  // row deleted) on signup/login via claimGuestReadingPaths.
+  isGuest      Boolean @default(false)
 
   // DiceBear avataaars config (style names per option — top, hairColor,
   // clothing, clothesColor, eyes, mouth, skinColor, facialHair?, accessories?).
@@ -53,6 +64,12 @@ model User {
   // limits by IP, which is easy to route around) — locks after 5 failures.
   mfaFailedAttempts   Int        @default(0)
   mfaLockedUntil      DateTime?
+
+  // Per-account lockout on password login itself, same pattern as MFA above
+  // — a rate limiter alone only bounds one IP, this bounds brute-forcing one
+  // specific account regardless of source. Locks after 5 failures.
+  loginFailedAttempts Int        @default(0)
+  loginLockedUntil    DateTime?
 
   currentStreak  Int       @default(0)
   longestStreak  Int       @default(0)
@@ -156,12 +173,57 @@ model RoadmapStep {
   title            String
   description      String
   content          String    @default("") @db.Text
+  summary          String    @default("") @db.Text
   estimatedMinutes Int       @default(15)
   completedAt      DateTime?
+
+  flashcards     Flashcard[]
+  quizQuestions  QuizQuestion[]
 
   createdAt DateTime @default(now())
 
   @@index([readingPathId])
+}
+
+// --- lesson extras (summaries / flashcards / quizzes) ---
+
+model Flashcard {
+  id            String      @id @default(uuid())
+  roadmapStepId String
+  roadmapStep   RoadmapStep @relation(fields: [roadmapStepId], references: [id], onDelete: Cascade)
+
+  front String @db.Text
+  back  String @db.Text
+
+  nextReviewAt DateTime?
+  lastRating   FlashcardRating?
+  reviewCount  Int              @default(0)
+
+  createdAt DateTime @default(now())
+
+  @@index([roadmapStepId])
+}
+
+enum FlashcardRating {
+  again
+  good
+  easy
+}
+
+model QuizQuestion {
+  id            String      @id @default(uuid())
+  roadmapStepId String
+  roadmapStep   RoadmapStep @relation(fields: [roadmapStepId], references: [id], onDelete: Cascade)
+
+  orderIndex         Int
+  question           String   @db.Text
+  options            String[]
+  correctOptionIndex Int
+  explanation        String   @db.Text
+
+  createdAt DateTime @default(now())
+
+  @@index([roadmapStepId])
 }
 
 // --- ai models ---
@@ -189,4 +251,49 @@ enum AiProvider {
   openai
   google
   deepseek
+}
+
+// --- system logs (audit trail) ---
+// Structured, queryable audit log — same pattern as estore's SystemLog
+// (estore-backend/apps/common/models.py). Complements the Pino logs already
+// written to stdout: those are for debugging/monitoring, this table is for
+// admin-console filtering/analysis. Written by every mutating request via
+// the global systemLog.middleware.ts, plus any call site that wants a
+// business-event-specific entry via common/systemLog.ts's logAction().
+model SystemLog {
+  id String @id @default(uuid())
+
+  appName     String      @db.VarChar(50)
+  action      String      @db.VarChar(100)
+  severity    LogSeverity
+  description String      @db.Text
+  statusCode  Int
+
+  // Plain strings, deliberately NOT a relation to User — an audit row must
+  // survive the referenced account being deleted (deleteAccount does a real
+  // delete, not a soft one; see auth.service.ts).
+  userId    String?
+  userEmail String?
+
+  ipAddress String?
+  path      String? @db.VarChar(500)
+  method    String? @db.VarChar(10)
+
+  extraData Json @default("{}")
+
+  createdAt DateTime @default(now())
+
+  @@index([appName])
+  @@index([severity])
+  @@index([statusCode])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+enum LogSeverity {
+  debug
+  info
+  warning
+  error
+  critical
 }

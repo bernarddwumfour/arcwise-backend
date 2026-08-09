@@ -35,7 +35,7 @@ const envSchema = z.object({
   // Absent RESEND_API_KEY → EmailClient logs the email instead of sending it
   // (dev-friendly fallback, see common/integrations/EmailClient.ts).
   RESEND_API_KEY: z.string().optional(),
-  EMAIL_FROM: z.string().default("myUpskill <onboarding@resend.dev>"),
+  EMAIL_FROM: z.string().default("Arcwise <onboarding@resend.dev>"),
   FRONTEND_BASE_URL: z.string().min(1),
 
   // Google OAuth — optional so the app still boots without it configured;
@@ -43,6 +43,12 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REDIRECT_URI: z.string().optional(),
+
+  // System-admin bootstrap — see common/adminSeed.ts. Comma-separated,
+  // positionally matched (1st email <-> 1st password). Re-applied on every
+  // boot; see adminSeed.ts for the exact create-vs-update behavior.
+  ADMIN_EMAILS: z.string().optional(),
+  ADMIN_PASSWORDS: z.string().optional(),
 });
 
 export const env = envSchema.parse(process.env);

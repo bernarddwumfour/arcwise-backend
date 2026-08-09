@@ -13,7 +13,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
-    "staff:promote": "tsx src/scripts/promote-staff.ts"
+    "staff:promote": "tsx src/scripts/promote-staff.ts",
+    "logs:cleanup": "tsx src/scripts/cleanup-logs.ts"
   },
   "keywords": [],
   "author": "",
@@ -28,6 +29,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.6.2",
     "google-auth-library": "^11.0.0",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",

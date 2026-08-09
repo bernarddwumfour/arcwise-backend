@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { ProviderError } from "../../AppError.ts";
 import { logger } from "../../logger.ts";
-import type { AiClient, GenerateStructuredArgs, StreamTextArgs } from "./types.ts";
+import { AI_CLIENT_TIMEOUT_MS, type AiClient, type GenerateStructuredArgs, type StreamTextArgs } from "./types.ts";
 
 const DEEPSEEK_BASE_URL = "https://api.deepseek.com";
 
@@ -9,7 +9,7 @@ export class DeepSeekAiClient implements AiClient {
   private client: OpenAI;
 
   constructor(private modelId: string, apiKey: string) {
-    this.client = new OpenAI({ apiKey, baseURL: DEEPSEEK_BASE_URL });
+    this.client = new OpenAI({ apiKey, baseURL: DEEPSEEK_BASE_URL, timeout: AI_CLIENT_TIMEOUT_MS });
   }
 
   async generateStructured<T>({ system, prompt, schema, maxOutputTokens = 4096 }: GenerateStructuredArgs<T>): Promise<T> {
@@ -27,6 +27,11 @@ export class DeepSeekAiClient implements AiClient {
       return schema(raw);
     } catch (err) {
       logger.error({ err, provider: "deepseek" }, "DeepSeek call failed");
+      // A ProviderError here already came from the schema validator with a
+      // specific, meaningful message (e.g. "AI returned unexpected lesson
+      // content") — rewrapping it into a generic message would destroy that
+      // information for both the client response and future debugging.
+      if (err instanceof ProviderError) throw err;
       throw new ProviderError("AI generation failed");
     }
   }

@@ -93,6 +93,20 @@ const lessonContentSchema = z.object({
     .max(30000)
     .refine(
       (content) => {
+        // Disallowed fence *languages* (```mermaid, ```html, ...) are
+        // checked against the full content — a fenced block opened with one
+        // of these is never legitimate here, regardless of what's inside it.
+        const disallowedFenceLanguage = /```\s*(?:mermaid|plantuml|graphviz|dot|svg|html|latex|tex)\b/i;
+        if (disallowedFenceLanguage.test(content)) return false;
+
+        // Everything else — raw HTML tags, image Markdown, math blocks — is
+        // only disallowed in prose. A lesson about HTML/frontend topics
+        // legitimately needs to show tags like <div> or <button> as *code
+        // examples*, inside a plain (or e.g. ```jsx) fenced block; stripping
+        // fenced-block contents before testing avoids rejecting exactly the
+        // kind of teaching content this validator exists to allow through.
+        const prose = content.replace(/```[\s\S]*?```/g, " ");
+
         // Deliberately a curated tag-name list, not a catch-all like
         // /<\s*\/?\s*[a-z][^>]*>/ — that pattern also matches innocuous
         // generic-type syntax that's common in code/math content for a
@@ -107,14 +121,13 @@ const lessonContentSchema = z.object({
         // literal <b>/<i> tags instead).
         const htmlTagNames =
           "div|span|img|script|style|table|thead|tbody|tr|td|th|ul|ol|li|h[1-6]|br|hr|iframe|svg|canvas|video|audio|figure|picture|button|input|form|label|section|article|header|footer|nav|aside|main|strong|em";
-        const unsupportedPatterns = [
-          /```\s*(?:mermaid|plantuml|graphviz|dot|svg|html|latex|tex)\b/i,
+        const unsupportedProsePatterns = [
           /!\[[^\]]*\]\([^)]*\)/,
           new RegExp(`<\\s*/?\\s*(?:${htmlTagNames})(?:[\\s/>][^>]*)?>`, "i"),
           /\$\$[\s\S]*?\$\$/,
           /\\begin\{(?:tikzpicture|equation|align|matrix|array)\}/i,
         ];
-        return !unsupportedPatterns.some((pattern) => pattern.test(content));
+        return !unsupportedProsePatterns.some((pattern) => pattern.test(prose));
       },
       { message: "Lesson content contains unsupported non-Markdown elements" },
     ),
@@ -127,6 +140,17 @@ export function validateLessonContent(raw: unknown): { content: string } {
   return result.data;
 }
 
+const summarySchema = z.object({
+  summary: z.string().trim().min(60).max(900),
+});
+
+export function validateSummary(raw: unknown): { summary: string } {
+  const result = summarySchema.safeParse(raw);
+  if (!result.success)
+    throw new ProviderError("AI returned an unexpected summary format");
+  return result.data;
+}
+
 // --- serialization ---
 export function serializeRoadmapStep(
   step: Pick<
@@ -136,9 +160,11 @@ export function serializeRoadmapStep(
     | "title"
     | "description"
     | "content"
+    | "summary"
     | "estimatedMinutes"
     | "completedAt"
   >,
+  { isGuest = false }: { isGuest?: boolean } = {},
 ) {
   return {
     id: step.id,
@@ -146,8 +172,10 @@ export function serializeRoadmapStep(
     title: step.title,
     description: step.description,
     hasContent: step.content.trim().length > 0,
+    hasSummary: step.summary.trim().length > 0,
     estimatedMinutes: step.estimatedMinutes,
     completedAt: step.completedAt?.toISOString() ?? null,
+    isLocked: isGuest && step.orderIndex > 0,
   };
 }
 
@@ -155,8 +183,13 @@ export function serializeLessonContent(step: RoadmapStep) {
   return { ...serializeRoadmapStep(step), content: step.content };
 }
 
+export function serializeLessonSummary(step: RoadmapStep) {
+  return { ...serializeRoadmapStep(step), summary: step.summary };
+}
+
 export function serializeReadingPath(
   path: ReadingPath & { steps: RoadmapStep[] },
+  { isGuest = false }: { isGuest?: boolean } = {},
 ) {
   return {
     id: path.id,
@@ -173,7 +206,7 @@ export function serializeReadingPath(
     estimatedCompletionDate:
       path.estimatedCompletionDate?.toISOString() ?? null,
     status: path.status,
-    steps: path.steps.map(serializeRoadmapStep),
+    steps: path.steps.map((step) => serializeRoadmapStep(step, { isGuest })),
     createdAt: path.createdAt.toISOString(),
     updatedAt: path.updatedAt.toISOString(),
   };

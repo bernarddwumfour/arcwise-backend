@@ -15,7 +15,7 @@ const BACKUP_CODE_COUNT = 8;
 const MFA_LOCKOUT_THRESHOLD = 5;
 const MFA_LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 const EMAIL_CODE_TTL_MS = 5 * 60 * 1000;
-const OTP_ISSUER = "myUpskill";
+const OTP_ISSUER = "Arcwise";
 
 // Short-lived MFA email codes live in memory rather than a DB/Redis store —
 // no Redis dependency (BACKEND-RULES.md §13), and losing one on a rare

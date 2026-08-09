@@ -1,10 +1,11 @@
 import OpenAI from "openai";
 import { ProviderError } from "../../AppError.ts";
 import { logger } from "../../logger.ts";
-import type {
-  AiClient,
-  GenerateStructuredArgs,
-  StreamTextArgs,
+import {
+  AI_CLIENT_TIMEOUT_MS,
+  type AiClient,
+  type GenerateStructuredArgs,
+  type StreamTextArgs,
 } from "./types.ts";
 
 export class OpenAiClient implements AiClient {
@@ -14,7 +15,7 @@ export class OpenAiClient implements AiClient {
     private modelId: string,
     apiKey: string,
   ) {
-    this.client = new OpenAI({ apiKey });
+    this.client = new OpenAI({ apiKey, timeout: AI_CLIENT_TIMEOUT_MS });
   }
 
   async generateStructured<T>({
@@ -36,6 +37,9 @@ export class OpenAiClient implements AiClient {
       return schema(raw);
     } catch (err) {
       logger.error({ err, provider: "openai" }, "OpenAI call failed");
+      // See DeepSeekAiClient for why schema-validator ProviderErrors must
+      // not be rewrapped into a generic message.
+      if (err instanceof ProviderError) throw err;
       throw new ProviderError("AI generation failed");
     }
   }

@@ -16,10 +16,10 @@ export async function getAdminOverview() {
     roadmapSteps,
     aiModels,
   ] = await Promise.all([
-    prisma.user.count(),
+    prisma.user.count({ where: { isGuest: false } }),
     prisma.user.count({ where: { isStaff: true } }),
-    prisma.user.count({ where: { emailVerified: true } }),
-    prisma.user.count({ where: { createdAt: { gte: thirtyDaysAgo } } }),
+    prisma.user.count({ where: { emailVerified: true, isGuest: false } }),
+    prisma.user.count({ where: { createdAt: { gte: thirtyDaysAgo }, isGuest: false } }),
     prisma.readingPath.count(),
     prisma.readingPath.count({ where: { status: "active" } }),
     prisma.roadmapStep.count(),
@@ -160,6 +160,7 @@ export async function listAdminUsers({
   sortOrder?: "asc" | "desc";
 }) {
   const where = {
+    isGuest: false,
     ...(search
       ? {
           OR: [
@@ -179,6 +180,7 @@ export async function listAdminUsers({
         email: true,
         displayName: true,
         isStaff: true,
+        isAdmin: true,
         emailVerified: true,
         mfaEnabled: true,
         createdAt: true,
@@ -292,4 +294,116 @@ export function getAdminReadingPath(id: string) {
       steps: { orderBy: { orderIndex: "asc" } },
     },
   });
+}
+
+export async function listSystemLogs({
+  page,
+  appName,
+  severity,
+  statusCode,
+  userEmail,
+  search,
+  startDate,
+  endDate,
+  sortBy = "createdAt",
+  sortOrder = "desc",
+}: {
+  page: number;
+  appName?: string;
+  severity?: "debug" | "info" | "warning" | "error" | "critical";
+  statusCode?: number;
+  userEmail?: string;
+  search?: string;
+  startDate?: Date;
+  endDate?: Date;
+  sortBy?: "createdAt" | "severity" | "statusCode" | "appName";
+  sortOrder?: "asc" | "desc";
+}) {
+  const where = {
+    ...(appName ? { appName } : {}),
+    ...(severity ? { severity } : {}),
+    ...(statusCode === undefined ? {} : { statusCode }),
+    ...(userEmail ? { userEmail: { contains: userEmail, mode: "insensitive" as const } } : {}),
+    ...(startDate || endDate
+      ? {
+          createdAt: {
+            ...(startDate ? { gte: startDate } : {}),
+            ...(endDate ? { lte: endDate } : {}),
+          },
+        }
+      : {}),
+    ...(search
+      ? {
+          OR: [
+            { description: { contains: search, mode: "insensitive" as const } },
+            { action: { contains: search, mode: "insensitive" as const } },
+            { userEmail: { contains: search, mode: "insensitive" as const } },
+          ],
+        }
+      : {}),
+  };
+  const [logs, total] = await Promise.all([
+    prisma.systemLog.findMany({
+      where,
+      orderBy: { [sortBy]: sortOrder },
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+    }),
+    prisma.systemLog.count({ where }),
+  ]);
+  return {
+    logs,
+    total,
+    page,
+    pageSize: PAGE_SIZE,
+    pages: Math.max(1, Math.ceil(total / PAGE_SIZE)),
+  };
+}
+
+export function getSystemLog(id: string) {
+  return prisma.systemLog.findUnique({ where: { id } });
+}
+
+export async function getSystemLogStats({ days = 7, appName }: { days?: number; appName?: string }) {
+  const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+  const where = { createdAt: { gte: since }, ...(appName ? { appName } : {}) };
+
+  const [total, bySeverityRaw, byAppRaw, clientErrors, serverErrors, logs] = await Promise.all([
+    prisma.systemLog.count({ where }),
+    prisma.systemLog.groupBy({ by: ["severity"], where, _count: { _all: true } }),
+    prisma.systemLog.groupBy({ by: ["appName"], where, _count: { _all: true } }),
+    prisma.systemLog.count({ where: { ...where, statusCode: { gte: 400, lt: 500 } } }),
+    prisma.systemLog.count({ where: { ...where, statusCode: { gte: 500 } } }),
+    prisma.systemLog.findMany({ where, select: { createdAt: true } }),
+  ]);
+
+  const bySeverity: Record<string, number> = {
+    debug: 0,
+    info: 0,
+    warning: 0,
+    error: 0,
+    critical: 0,
+  };
+  for (const row of bySeverityRaw) bySeverity[row.severity] = row._count._all;
+  const byApp = Object.fromEntries(byAppRaw.map((row) => [row.appName, row._count._all]));
+
+  const dailyCounts = new Map<string, number>();
+  for (const log of logs) {
+    const day = log.createdAt.toISOString().slice(0, 10);
+    dailyCounts.set(day, (dailyCounts.get(day) ?? 0) + 1);
+  }
+  const daily = [...dailyCounts.entries()]
+    .map(([date, count]) => ({ date, count }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  return {
+    periodDays: days,
+    total,
+    errorRate: total ? Math.round(((clientErrors + serverErrors) / total) * 100) : 0,
+    clientErrors,
+    serverErrors,
+    bySeverity,
+    byApp,
+    daily,
+  };
 }
