@@ -42,7 +42,6 @@ const envSchema = z.object({
   // the /users/google route itself fails clearly if these are missing.
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
-  GOOGLE_REDIRECT_URI: z.string().optional(),
 
   // System-admin bootstrap — see common/adminSeed.ts. Comma-separated,
   // positionally matched (1st email <-> 1st password). Re-applied on every

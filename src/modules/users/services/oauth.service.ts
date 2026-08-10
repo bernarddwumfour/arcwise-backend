@@ -17,7 +17,11 @@ export async function googleOAuthLogin(code: string) {
   const client = new OAuth2Client({
     clientId: env.GOOGLE_CLIENT_ID,
     clientSecret: env.GOOGLE_CLIENT_SECRET,
-    redirectUri: env.GOOGLE_REDIRECT_URI,
+    // The frontend's GIS code client uses ux_mode: "popup" (see
+    // use-google-identity.ts), which mints codes against the special
+    // "postmessage" redirect_uri rather than a real URL — the token
+    // exchange must use the same value or Google returns redirect_uri_mismatch.
+    redirectUri: "postmessage",
   });
 
   let idToken: string | null | undefined;
